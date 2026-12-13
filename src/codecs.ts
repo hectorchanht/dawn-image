@@ -13,7 +13,7 @@
  *   init() — the manual-instantiation path @jsquash explicitly supports.
  * - Exotic runtimes can pre-supply compiled modules via configure().
  */
-import type { ImageFormat } from './presets.js';
+import { RESIZE_METHOD, type ImageFormat, type ResizeMethod } from './presets.js';
 
 export type CodecKey =
   | 'webpEncode' | 'webpDecode'
@@ -182,7 +182,7 @@ export function loadDecoder(format: ImageFormat): Promise<DecodeFn> {
 }
 
 export function loadResize(): Promise<
-  (data: ImageData, opts: { width: number; height: number }) => Promise<ImageData>
+  (data: ImageData, opts: { width: number; height: number; method?: ResizeMethod }) => Promise<ImageData>
 > {
   if (!resizeCache) {
     resizeCache = (async () => {
@@ -190,11 +190,11 @@ export function loadResize(): Promise<
       const mod = await moduleFor('resize');
       if (mod) await m.initResize(mod);
       const resize = m.default;
-      return (data: ImageData, opts: { width: number; height: number }) =>
+      return (data: ImageData, opts: { width: number; height: number; method?: ResizeMethod }) =>
         resize(data, {
           width: opts.width,
           height: opts.height,
-          method: 'lanczos3',
+          method: opts.method ?? RESIZE_METHOD,
           fitMethod: 'stretch',
           premultiply: true,
           linearRGB: false,

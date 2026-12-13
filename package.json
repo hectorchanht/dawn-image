@@ -1,6 +1,6 @@
 {
   "name": "@dawn-studio/image",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The Dawn fleet's image layer: one async convert/thumbnail API with named presets over the @jsquash WASM codecs. Browser + Workers/edge, codecs load per-format.",
   "author": "Dawn Studio",
   "license": "Apache-2.0",
@@ -42,9 +42,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepublishOnly": "npm run build && npm test",
+    "prepublishOnly": "npm run build && npm test && npm run check:config-surface",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check:config-surface": "npx -y -p github:hectorchanht/dawn-test-kit#543b7b8 dawn-config-surface ."
   },
   "dependencies": {
     "@jsquash/avif": "^2.1.1",

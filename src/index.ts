@@ -9,10 +9,12 @@
  */
 import { loadDecoder, loadEncoder, loadResize, sniffFormat } from './codecs.js';
 import {
+  DEFAULT_CONVERT_OPTIONS,
   MIME_TYPES,
   PRESETS,
   QUALITY_DEFAULTS,
   type FitMode,
+  type ResizeMethod,
   type ImageFormat,
   type Preset,
   type PresetName,
@@ -24,6 +26,8 @@ export {
   PRESETS,
   QUALITY_DEFAULTS,
   RESIZE_METHOD,
+  DEFAULT_CONVERT_OPTIONS,
+  type ResizeMethod,
   type FitMode,
   type ImageFormat,
   type Preset,
@@ -47,6 +51,10 @@ export interface ConvertOptions {
    * Explicit dims may upscale — the caller asked for that size.
    */
   fit?: FitMode;
+  /** Resize algorithm. Default DEFAULT_CONVERT_OPTIONS.resizeMethod ('lanczos3'). */
+  resizeMethod?: ResizeMethod;
+  /** Allow scaling a source up to the requested dims. Default true. */
+  upscale?: boolean;
 }
 
 export interface ConvertedImage {
@@ -57,7 +65,7 @@ export interface ConvertedImage {
   height: number;
 }
 
-export type ThumbnailOverrides = Partial<Omit<Preset, 'fit'>> & { fit?: FitMode };
+export type ThumbnailOverrides = Partial<Omit<Preset, 'fit'>> & { fit?: FitMode; resizeMethod?: ResizeMethod };
 
 function isImageData(input: ImageInput): input is ImageData {
   return (
@@ -136,7 +144,7 @@ function cropToAspect(img: ImageData, targetW: number, targetH: number): ImageDa
 
 async function resizeTo(
   img: ImageData,
-  opts: { width?: number; height?: number; fit: FitMode; allowUpscale: boolean },
+  opts: { width?: number; height?: number; fit: FitMode; allowUpscale: boolean; method: ResizeMethod },
 ): Promise<ImageData> {
   let { width, height } = opts;
   const { fit, allowUpscale } = opts;
@@ -162,7 +170,7 @@ async function resizeTo(
   if (width === img.width && height === img.height && source === img) return img;
   if (width === source.width && height === source.height) return source;
   const resize = await loadResize();
-  return resize(source, { width: width!, height: height! });
+  return resize(source, { width: width!, height: height!, method: opts.method });
 }
 
 /** Convert an image to a format, optionally resized. */
@@ -174,8 +182,9 @@ export async function convert(
   const resized = await resizeTo(decoded, {
     width: options.width,
     height: options.height,
-    fit: options.fit ?? 'contain',
-    allowUpscale: true,
+    fit: options.fit ?? DEFAULT_CONVERT_OPTIONS.fit,
+    allowUpscale: options.upscale ?? DEFAULT_CONVERT_OPTIONS.upscale,
+    method: options.resizeMethod ?? DEFAULT_CONVERT_OPTIONS.resizeMethod,
   });
   const encode = await loadEncoder(options.format);
   const quality = options.quality ?? QUALITY_DEFAULTS[options.format];
@@ -210,6 +219,7 @@ export async function thumbnail(
     height: merged.height,
     fit: merged.fit,
     allowUpscale: merged.exact === true,
+    method: overrides.resizeMethod ?? DEFAULT_CONVERT_OPTIONS.resizeMethod,
   });
   const encode = await loadEncoder(merged.format);
   const quality = merged.quality ?? QUALITY_DEFAULTS[merged.format];

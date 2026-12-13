@@ -42,18 +42,24 @@ Any preset field (`format`, `quality`, `width`, `height`, `fit`) can be overridd
 
 ## Defaults — the fleet's single source
 
-`QUALITY_DEFAULTS` (exported, and via `@dawn-studio/image/presets`): WebP **75**, JPEG **80**, AVIF **50** (AVIF's scale differs — 50 ≈ WebP 75 perceptually at ~half the bytes), PNG lossless. Resizing is always Lanczos3. Change a knob here and every consumer picks it up on its next deploy; do not re-declare these numbers in apps.
+`QUALITY_DEFAULTS` (exported, and via `@dawn-studio/image/presets`): WebP **75**, JPEG **80**, AVIF **50** (AVIF's scale differs — 50 ≈ WebP 75 perceptually at ~half the bytes), PNG lossless. Resizing defaults to Lanczos3 (`RESIZE_METHOD`; per call via `resizeMethod`). Change a knob here and every consumer picks it up on its next deploy; do not re-declare these numbers in apps.
 
-## convert() options
+## Options
 
-```ts
-convert(input, {
-  format: 'webp' | 'avif' | 'jpeg' | 'png',
-  quality?,          // defaults to QUALITY_DEFAULTS[format]
-  width?, height?,   // one dim = proportional; both = fit applies; may upscale (caller asked)
-  fit?,              // 'contain' (default) | 'stretch' | 'cover'
-})
-```
+`convert(input, options)` — optional knobs default from the frozen
+`DEFAULT_CONVERT_OPTIONS` (read or spread it; never re-declare the numbers):
+
+| option | type | default | notes |
+|---|---|---|---|
+| `format` | `'webp' \| 'avif' \| 'jpeg' \| 'png'` | — (required) | output format |
+| `quality` | `number` 0–100 | `QUALITY_DEFAULTS[format]` | ignored for PNG |
+| `width`, `height` | `number` | — | one dim = proportional; both = `fit` applies |
+| `fit` | `'contain' \| 'stretch' \| 'cover'` | `'contain'` | `cover` centre-crops to the box aspect |
+| `resizeMethod` | `'triangle' \| 'catrom' \| 'mitchell' \| 'lanczos3'` | `'lanczos3'` | resize kernel |
+| `upscale` | `boolean` | `true` | `false` never scales a source above its size |
+
+`thumbnail(input, preset, overrides)` takes any preset field plus
+`resizeMethod`; width-only presets never upscale, fixed-canvas presets always do.
 
 ## Runtime notes
 

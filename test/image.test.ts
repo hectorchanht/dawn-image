@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convert, decode, thumbnail, PRESETS, QUALITY_DEFAULTS } from '../src/index.js';
+import { convert, decode, thumbnail, DEFAULT_CONVERT_OPTIONS, PRESETS, QUALITY_DEFAULTS, RESIZE_METHOD } from '../src/index.js';
 
 /** Deterministic fixture: a 120×90 RGB gradient, generated in code. */
 function makeImageData(width = 120, height = 90): ImageData {
@@ -171,5 +171,30 @@ describe('fleet defaults — the single source', () => {
     expect(PRESETS['thumb-lg']).toMatchObject({ format: 'webp', quality: 75, width: 640 });
     expect(PRESETS['og-image']).toMatchObject({ width: 1200, height: 630 });
     expect(PRESETS.avatar).toMatchObject({ width: 256, height: 256 });
+  });
+});
+
+describe('config surface (conv-458)', () => {
+  it('DEFAULT_CONVERT_OPTIONS is frozen and pins the fleet defaults', () => {
+    expect(Object.isFrozen(DEFAULT_CONVERT_OPTIONS)).toBe(true);
+    expect(DEFAULT_CONVERT_OPTIONS).toEqual({ fit: 'contain', resizeMethod: 'lanczos3', upscale: true });
+    expect(RESIZE_METHOD).toBe(DEFAULT_CONVERT_OPTIONS.resizeMethod);
+  });
+
+  it('resizeMethod reaches the resizer (different kernels give different pixels; default = lanczos3)', async () => {
+    const src = makeImageData(120, 90);
+    const px = async (o: object) => (await decode((await convert(src, { format: 'png', width: 37, ...o })).data)).data;
+    const def = await px({});
+    const lanczos = await px({ resizeMethod: 'lanczos3' });
+    const triangle = await px({ resizeMethod: 'triangle' });
+    expect(Buffer.from(def).equals(Buffer.from(lanczos))).toBe(true);
+    expect(Buffer.from(triangle).equals(Buffer.from(lanczos))).toBe(false);
+  });
+
+  it('upscale: false keeps a small source at its size', async () => {
+    const out = await convert(makeImageData(60, 45), { format: 'png', width: 120, upscale: false });
+    expect([out.width, out.height]).toEqual([60, 45]);
+    const up = await convert(makeImageData(60, 45), { format: 'png', width: 120 });
+    expect(up.width).toBe(120);
   });
 });

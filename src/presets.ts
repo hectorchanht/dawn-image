@@ -28,10 +28,24 @@ export const QUALITY_DEFAULTS: Record<ImageFormat, number | undefined> = {
   png: undefined,
 };
 
-/** Resize algorithm for every downscale in the fleet (Squoosh's best). */
-export const RESIZE_METHOD = 'lanczos3' as const;
+/** Resize algorithms @jsquash/resize offers. */
+export type ResizeMethod = 'triangle' | 'catrom' | 'mitchell' | 'lanczos3';
+
+/** Default resize algorithm for every resize in the fleet (Squoosh's best). */
+export const RESIZE_METHOD: ResizeMethod = 'lanczos3';
 
 export type FitMode = 'contain' | 'stretch' | 'cover';
+
+/**
+ * convert()'s defaults for its optional knobs (frozen; read or spread them,
+ * never re-declare). `quality` defaults per format via QUALITY_DEFAULTS.
+ */
+export const DEFAULT_CONVERT_OPTIONS = Object.freeze({
+  fit: 'contain' as FitMode,
+  resizeMethod: RESIZE_METHOD,
+  /** convert() with explicit dims may upscale — the caller asked for that size. */
+  upscale: true,
+});
 
 export interface Preset {
   format: ImageFormat;
