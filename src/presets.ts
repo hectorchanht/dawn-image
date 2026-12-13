@@ -4,7 +4,45 @@
  * Apps must not re-declare these numbers locally — change them here.
  */
 
+import type { EncodeOptions as WebpCodecOptions } from '@jsquash/webp/meta.js';
+import type { EncodeOptions as AvifCodecOptions } from '@jsquash/avif/meta.js';
+import type { EncodeOptions as JpegCodecOptions } from '@jsquash/jpeg/meta.js';
+
 export type ImageFormat = 'webp' | 'avif' | 'jpeg' | 'png';
+
+/**
+ * Per-format encoder knobs, passed straight through to the @jsquash codec
+ * (the codec's own option types, so they never drift from the codec).
+ * Only the entry for the output format is used, so one object can ride
+ * along a preset whose format is overridden. Examples:
+ * - `{ avif: { speed: 8 } }` — faster AVIF (default speed 6)
+ * - `{ webp: { lossless: 1, method: 6 } }` — lossless WebP, max effort
+ * - `{ jpeg: { progressive: true } }` — progressive JPEG
+ * - `{ png: { bitDepth: 8 } }`
+ */
+export interface EncoderOptions {
+  webp?: Partial<WebpCodecOptions>;
+  avif?: Partial<AvifCodecOptions>;
+  jpeg?: Partial<JpegCodecOptions>;
+  png?: { bitDepth?: 8 };
+}
+
+/**
+ * Where a `fit: 'cover'` crop keeps the image: a named edge/corner, or a
+ * focal point `{ x, y }` as fractions 0–1 of the source (0,0 = top-left).
+ * The crop window is centred on the point, then clamped inside the image.
+ */
+export type CropPosition =
+  | 'center'
+  | 'top'
+  | 'bottom'
+  | 'left'
+  | 'right'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | { x: number; y: number };
 
 export const MIME_TYPES: Record<ImageFormat, string> = {
   webp: 'image/webp',
@@ -37,6 +75,15 @@ export const RESIZE_METHOD: ResizeMethod = 'lanczos3';
 export type FitMode = 'contain' | 'stretch' | 'cover';
 
 /**
+ * decode()'s defaults (frozen). `maxPixels: Infinity` = no limit, as before;
+ * set a finite cap on untrusted uploads to refuse decompression bombs
+ * before their pixels are allocated.
+ */
+export const DEFAULT_DECODE_OPTIONS = Object.freeze({
+  maxPixels: Infinity as number,
+});
+
+/**
  * convert()'s defaults for its optional knobs (frozen; read or spread them,
  * never re-declare). `quality` defaults per format via QUALITY_DEFAULTS.
  */
@@ -45,6 +92,11 @@ export const DEFAULT_CONVERT_OPTIONS = Object.freeze({
   resizeMethod: RESIZE_METHOD,
   /** convert() with explicit dims may upscale — the caller asked for that size. */
   upscale: true,
+  /** Cover crops keep the centre. */
+  position: 'center' as CropPosition,
+  /** No pass-through: each codec's own defaults (plus `quality`). */
+  encoderOptions: Object.freeze({}) as Readonly<EncoderOptions>,
+  maxPixels: DEFAULT_DECODE_OPTIONS.maxPixels,
 });
 
 export interface Preset {
@@ -59,6 +111,12 @@ export interface Preset {
    * presets (thumb-*) never upscale.
    */
   exact?: boolean;
+  /** Cover-crop anchor; default DEFAULT_CONVERT_OPTIONS.position ('center'). */
+  position?: CropPosition;
+  /** Resize kernel; default DEFAULT_CONVERT_OPTIONS.resizeMethod. */
+  resizeMethod?: ResizeMethod;
+  /** Per-format codec pass-through; see EncoderOptions. */
+  encoderOptions?: EncoderOptions;
 }
 
 /**
@@ -79,3 +137,11 @@ export const PRESETS = {
 } as const satisfies Record<string, Preset>;
 
 export type PresetName = keyof typeof PRESETS;
+
+/**
+ * Identity helper for app-defined presets: type-checks the recipe and keeps
+ * its literal types. `thumbnail(input, myPreset)` accepts the result.
+ */
+export function definePreset<P extends Preset>(preset: P): Readonly<P> {
+  return Object.freeze({ ...preset });
+}

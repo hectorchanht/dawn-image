@@ -38,7 +38,7 @@ const avatar64 = await thumbnail(file, 'avatar', { width: 64, height: 64 });
 | `og-image` | JPEG q85, 1200×630 | fixed canvas, cover-crop, always exact (override `{ format: 'png' }` for designed graphics with text) |
 | `avatar` | WebP q80, 256×256 | fixed canvas, centre-square crop, always exact |
 
-Any preset field (`format`, `quality`, `width`, `height`, `fit`) can be overridden per call.
+Any preset field can be overridden per call, and `thumbnail()` also takes your own `Preset` object — see [Options](#options).
 
 ## Defaults — the fleet's single source
 
@@ -47,19 +47,66 @@ Any preset field (`format`, `quality`, `width`, `height`, `fit`) can be overridd
 ## Options
 
 `convert(input, options)` — optional knobs default from the frozen
-`DEFAULT_CONVERT_OPTIONS` (read or spread it; never re-declare the numbers):
+`DEFAULT_CONVERT_OPTIONS`, and `decode(input, options)` from the frozen
+`DEFAULT_DECODE_OPTIONS` (read or spread them; never re-declare the numbers).
+Every default below is the behaviour the lib had before the option existed.
 
-| option | type | default | notes |
+| option | type | default | why |
 |---|---|---|---|
 | `format` | `'webp' \| 'avif' \| 'jpeg' \| 'png'` | — (required) | output format |
-| `quality` | `number` 0–100 | `QUALITY_DEFAULTS[format]` | ignored for PNG |
+| `quality` | `number` 0–100 | `QUALITY_DEFAULTS[format]` | fleet recipe per format; ignored for PNG; wins over `encoderOptions[format].quality` |
 | `width`, `height` | `number` | — | one dim = proportional; both = `fit` applies |
-| `fit` | `'contain' \| 'stretch' \| 'cover'` | `'contain'` | `cover` centre-crops to the box aspect |
-| `resizeMethod` | `'triangle' \| 'catrom' \| 'mitchell' \| 'lanczos3'` | `'lanczos3'` | resize kernel |
-| `upscale` | `boolean` | `true` | `false` never scales a source above its size |
+| `fit` | `'contain' \| 'stretch' \| 'cover'` | `'contain'` | never crops or distorts unless asked |
+| `position` | `'center' \| 'top' \| 'bottom' \| 'left' \| 'right' \| 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right' \| { x, y }` | `'center'` | which part a `cover` crop keeps; `{ x, y }` is a focal point as fractions 0–1 (crop centred on it, clamped inside the image) — e.g. `'top'` for portraits / screenshots |
+| `resizeMethod` | `'triangle' \| 'catrom' \| 'mitchell' \| 'lanczos3'` | `'lanczos3'` | sharpest Squoosh kernel; `triangle` is faster |
+| `upscale` | `boolean` | `true` | explicit dims mean the caller asked for that size; `false` never scales a source above its size |
+| `encoderOptions` | `{ webp?, avif?, jpeg?, png? }` | `{}` (each codec's own defaults) | per-format pass-through to the @jsquash codec — see below |
+| `maxPixels` | `number` | `Infinity` (no limit) | refuse sources over width × height pixels; set it for untrusted uploads (e.g. `40_000_000`) |
 
-`thumbnail(input, preset, overrides)` takes any preset field plus
-`resizeMethod`; width-only presets never upscale, fixed-canvas presets always do.
+### `encoderOptions` — codec pass-through
+
+Typed with each codec's own option type, so it cannot drift from the codec. Only the
+entry for the output format is used, so one object can ride along a preset whose
+format you override.
+
+| key | codec | useful fields (codec default) |
+|---|---|---|
+| `webp` | libwebp | `lossless` 0/1 (0), `method` effort 0–6 (4), `near_lossless` 0–100 (100), `alpha_quality` |
+| `avif` | libavif | `speed` 0–10 (6; higher = faster, larger), `subsample` (1 = 4:2:0), `lossless` (false), `qualityAlpha` |
+| `jpeg` | MozJPEG | `progressive` (true), `optimize_coding` (true), `chroma_subsample` (2), `smoothing` |
+| `png` | squoosh png | `bitDepth` (8) |
+
+```ts
+await convert(file, { format: 'avif', encoderOptions: { avif: { speed: 8 } } });      // faster AVIF
+await convert(file, { format: 'webp', encoderOptions: { webp: { lossless: 1 } } });   // lossless WebP
+await convert(file, { format: 'jpeg', encoderOptions: { jpeg: { progressive: false } } });
+```
+
+### `maxPixels` — decode guard
+
+`decode(input, { maxPixels })`, `convert(…, { maxPixels })` and
+`thumbnail(…, …, { maxPixels })` throw `ImageTooLargeError` (`width`, `height`,
+`maxPixels` on it) when the source is too big. For PNG, JPEG, WebP and AVIF the
+dimensions are read from the header, so a decompression bomb is refused before its
+pixels are allocated; raw `ImageData` input is checked directly.
+
+### `thumbnail(input, preset, overrides)`
+
+`preset` is a fleet preset name **or an app-defined `Preset` object**; `overrides`
+takes any `Preset` field plus `maxPixels`. `Preset` fields: `format`, `quality`,
+`width`, `height`, `fit`, `exact` (fixed canvas: always exactly width × height,
+upscaling if needed; otherwise never upscales), `position`, `resizeMethod`,
+`encoderOptions`. Unset fields fall back to `DEFAULT_CONVERT_OPTIONS`.
+
+```ts
+import { definePreset, thumbnail } from '@dawn-studio/image';
+
+// App-defined recipe: typed, frozen, reusable.
+export const BANNER = definePreset({
+  format: 'webp', quality: 80, width: 1500, height: 500, fit: 'cover', exact: true, position: 'top',
+});
+const banner = await thumbnail(file, BANNER, { maxPixels: 40_000_000 });
+```
 
 ## Runtime notes
 

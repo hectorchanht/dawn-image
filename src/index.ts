@@ -7,12 +7,15 @@
  * format sniffing, resize maths and the fleet's quality/preset recipes
  * all live here so no app re-derives them.
  */
-import { loadDecoder, loadEncoder, loadResize, sniffFormat } from './codecs.js';
+import { loadDecoder, loadEncoder, loadResize, probeDimensions, sniffFormat } from './codecs.js';
 import {
   DEFAULT_CONVERT_OPTIONS,
+  DEFAULT_DECODE_OPTIONS,
   MIME_TYPES,
   PRESETS,
   QUALITY_DEFAULTS,
+  type CropPosition,
+  type EncoderOptions,
   type FitMode,
   type ResizeMethod,
   type ImageFormat,
@@ -27,6 +30,10 @@ export {
   QUALITY_DEFAULTS,
   RESIZE_METHOD,
   DEFAULT_CONVERT_OPTIONS,
+  DEFAULT_DECODE_OPTIONS,
+  definePreset,
+  type CropPosition,
+  type EncoderOptions,
   type ResizeMethod,
   type FitMode,
   type ImageFormat,
@@ -55,6 +62,40 @@ export interface ConvertOptions {
   resizeMethod?: ResizeMethod;
   /** Allow scaling a source up to the requested dims. Default true. */
   upscale?: boolean;
+  /** Which part a 'cover' crop keeps. Default 'center'. */
+  position?: CropPosition;
+  /**
+   * Per-format codec pass-through (AVIF speed, WebP lossless/method, JPEG
+   * progressive, …). Default none. An explicit `quality` wins over
+   * `encoderOptions[format].quality`.
+   */
+  encoderOptions?: EncoderOptions;
+  /** Refuse sources over this many pixels (width × height). Default Infinity. */
+  maxPixels?: number;
+}
+
+export interface DecodeOptions {
+  /**
+   * Refuse sources over this many pixels (width × height), checked from the
+   * header before decoding where the format allows. Default Infinity.
+   */
+  maxPixels?: number;
+}
+
+/** Thrown when a source exceeds `maxPixels`. */
+export class ImageTooLargeError extends Error {
+  readonly width: number;
+  readonly height: number;
+  readonly maxPixels: number;
+  constructor(width: number, height: number, maxPixels: number) {
+    super(
+      `@dawn-studio/image: source is ${width}×${height} = ${width * height} pixels, over maxPixels ${maxPixels}`,
+    );
+    this.name = 'ImageTooLargeError';
+    this.width = width;
+    this.height = height;
+    this.maxPixels = maxPixels;
+  }
 }
 
 export interface ConvertedImage {
@@ -65,7 +106,7 @@ export interface ConvertedImage {
   height: number;
 }
 
-export type ThumbnailOverrides = Partial<Omit<Preset, 'fit'>> & { fit?: FitMode; resizeMethod?: ResizeMethod };
+export type ThumbnailOverrides = Partial<Preset> & { maxPixels?: number };
 
 function isImageData(input: ImageInput): input is ImageData {
   return (
@@ -87,18 +128,33 @@ async function toArrayBuffer(input: ImageInput): Promise<ArrayBuffer> {
   throw new Error('@dawn-studio/image: unsupported input type');
 }
 
+function guardPixels(width: number, height: number, maxPixels: number): void {
+  if (width * height > maxPixels) throw new ImageTooLargeError(width, height, maxPixels);
+}
+
 /** Decode any supported encoded image (or pass ImageData through). */
-export async function decode(input: ImageInput): Promise<ImageData> {
-  if (isImageData(input)) return input;
+export async function decode(input: ImageInput, options: DecodeOptions = {}): Promise<ImageData> {
+  const maxPixels = options.maxPixels ?? DEFAULT_DECODE_OPTIONS.maxPixels;
+  if (isImageData(input)) {
+    guardPixels(input.width, input.height, maxPixels);
+    return input;
+  }
   const buffer = await toArrayBuffer(input);
-  const format = sniffFormat(new Uint8Array(buffer));
+  const bytes = new Uint8Array(buffer);
+  const format = sniffFormat(bytes);
   if (!format) {
     throw new Error(
       '@dawn-studio/image: unsupported image format (expected JPEG, PNG, WebP or AVIF)',
     );
   }
+  if (maxPixels !== Infinity) {
+    const dims = probeDimensions(bytes, format);
+    if (dims) guardPixels(dims.width, dims.height, maxPixels);
+  }
   const decoder = await loadDecoder(format);
-  return decoder(buffer);
+  const out = await decoder(buffer);
+  guardPixels(out.width, out.height, maxPixels);
+  return out;
 }
 
 function makeImageData(data: Uint8ClampedArray, width: number, height: number): ImageData {
@@ -121,8 +177,33 @@ function makeImageData(data: Uint8ClampedArray, width: number, height: number): 
   return new ImageData(new Uint8ClampedArray(data), width, height);
 }
 
-/** Centre-crop raw pixels to the target aspect ratio. */
-function cropToAspect(img: ImageData, targetW: number, targetH: number): ImageData {
+const NAMED_POSITIONS: Record<Exclude<CropPosition, object>, { x: number; y: number }> = {
+  center: { x: 0.5, y: 0.5 },
+  top: { x: 0.5, y: 0 },
+  bottom: { x: 0.5, y: 1 },
+  left: { x: 0, y: 0.5 },
+  right: { x: 1, y: 0.5 },
+  'top-left': { x: 0, y: 0 },
+  'top-right': { x: 1, y: 0 },
+  'bottom-left': { x: 0, y: 1 },
+  'bottom-right': { x: 1, y: 1 },
+};
+
+function focusOf(position: CropPosition): { x: number; y: number } {
+  const p = typeof position === 'string' ? NAMED_POSITIONS[position] : position;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+    throw new Error(`@dawn-studio/image: invalid position ${JSON.stringify(position)}`);
+  }
+  return p;
+}
+
+/** Window start so the crop is centred on the focus fraction, clamped inside. */
+function cropStart(full: number, size: number, focus: number): number {
+  return Math.min(full - size, Math.max(0, Math.floor(focus * full - size / 2)));
+}
+
+/** Crop raw pixels to the target aspect ratio around a focus point. */
+function cropToAspect(img: ImageData, targetW: number, targetH: number, position: CropPosition): ImageData {
   const targetRatio = targetW / targetH;
   const srcRatio = img.width / img.height;
   if (Math.abs(srcRatio - targetRatio) < 0.001) return img;
@@ -130,8 +211,9 @@ function cropToAspect(img: ImageData, targetW: number, targetH: number): ImageDa
   let sh = img.height;
   if (srcRatio > targetRatio) sw = Math.round(img.height * targetRatio);
   else sh = Math.round(img.width / targetRatio);
-  const sx = Math.floor((img.width - sw) / 2);
-  const sy = Math.floor((img.height - sh) / 2);
+  const focus = focusOf(position);
+  const sx = cropStart(img.width, sw, focus.x);
+  const sy = cropStart(img.height, sh, focus.y);
   const out = new Uint8ClampedArray(sw * sh * 4);
   const src = new Uint32Array(img.data.buffer, img.data.byteOffset, img.width * img.height);
   const dst = new Uint32Array(out.buffer);
@@ -144,7 +226,14 @@ function cropToAspect(img: ImageData, targetW: number, targetH: number): ImageDa
 
 async function resizeTo(
   img: ImageData,
-  opts: { width?: number; height?: number; fit: FitMode; allowUpscale: boolean; method: ResizeMethod },
+  opts: {
+    width?: number;
+    height?: number;
+    fit: FitMode;
+    allowUpscale: boolean;
+    method: ResizeMethod;
+    position: CropPosition;
+  },
 ): Promise<ImageData> {
   let { width, height } = opts;
   const { fit, allowUpscale } = opts;
@@ -152,7 +241,7 @@ async function resizeTo(
 
   let source = img;
   if (fit === 'cover' && width !== undefined && height !== undefined) {
-    source = cropToAspect(img, width, height);
+    source = cropToAspect(img, width, height, opts.position);
   } else if (width === undefined || height === undefined) {
     const scale =
       width !== undefined ? width / img.width : height! / img.height;
@@ -173,65 +262,82 @@ async function resizeTo(
   return resize(source, { width: width!, height: height!, method: opts.method });
 }
 
-/** Convert an image to a format, optionally resized. */
-export async function convert(
-  input: ImageInput,
-  options: ConvertOptions,
-): Promise<ConvertedImage> {
-  const decoded = await decode(input);
-  const resized = await resizeTo(decoded, {
-    width: options.width,
-    height: options.height,
-    fit: options.fit ?? DEFAULT_CONVERT_OPTIONS.fit,
-    allowUpscale: options.upscale ?? DEFAULT_CONVERT_OPTIONS.upscale,
-    method: options.resizeMethod ?? DEFAULT_CONVERT_OPTIONS.resizeMethod,
-  });
-  const encode = await loadEncoder(options.format);
-  const quality = options.quality ?? QUALITY_DEFAULTS[options.format];
-  const encoded = await encode(
-    resized,
-    quality === undefined ? {} : { quality },
-  );
+interface Job {
+  format: ImageFormat;
+  quality?: number;
+  width?: number;
+  height?: number;
+  fit: FitMode;
+  allowUpscale: boolean;
+  method: ResizeMethod;
+  position: CropPosition;
+  encoderOptions: EncoderOptions;
+  maxPixels: number;
+}
+
+async function run(input: ImageInput, job: Job): Promise<ConvertedImage> {
+  const decoded = await decode(input, { maxPixels: job.maxPixels });
+  const resized = await resizeTo(decoded, job);
+  const encode = await loadEncoder(job.format);
+  const codecOptions: Record<string, unknown> = { ...job.encoderOptions[job.format] };
+  const quality = job.quality ?? (codecOptions.quality as number | undefined) ?? QUALITY_DEFAULTS[job.format];
+  if (quality !== undefined) codecOptions.quality = quality;
+  const encoded = await encode(resized, codecOptions);
   return {
     data: new Uint8Array(encoded),
-    format: options.format,
-    mimeType: MIME_TYPES[options.format],
+    format: job.format,
+    mimeType: MIME_TYPES[job.format],
     width: resized.width,
     height: resized.height,
   };
 }
 
+/** Convert an image to a format, optionally resized. */
+export async function convert(
+  input: ImageInput,
+  options: ConvertOptions,
+): Promise<ConvertedImage> {
+  const d = DEFAULT_CONVERT_OPTIONS;
+  return run(input, {
+    format: options.format,
+    quality: options.quality,
+    width: options.width,
+    height: options.height,
+    fit: options.fit ?? d.fit,
+    allowUpscale: options.upscale ?? d.upscale,
+    method: options.resizeMethod ?? d.resizeMethod,
+    position: options.position ?? d.position,
+    encoderOptions: options.encoderOptions ?? d.encoderOptions,
+    maxPixels: options.maxPixels ?? d.maxPixels,
+  });
+}
+
 /**
- * Produce a thumbnail from a named fleet preset. Width-only presets
- * never upscale; fixed-canvas presets (og-image, avatar) always yield
- * exactly their canvas. Any preset field can be overridden per call.
+ * Produce a thumbnail from a named fleet preset or an app-defined Preset
+ * object. Width-only presets never upscale; fixed-canvas presets
+ * (`exact: true`, e.g. og-image, avatar) always yield exactly their canvas.
+ * Any preset field can be overridden per call.
  */
 export async function thumbnail(
   input: ImageInput,
-  preset: PresetName,
+  preset: Preset | PresetName,
   overrides: ThumbnailOverrides = {},
 ): Promise<ConvertedImage> {
-  const base = PRESETS[preset] as Preset;
-  const merged: Preset = { ...base, ...overrides };
-  const decoded = await decode(input);
-  const resized = await resizeTo(decoded, {
+  const base: Preset = typeof preset === 'string' ? PRESETS[preset] : preset;
+  if (!base) throw new Error(`@dawn-studio/image: unknown preset ${JSON.stringify(preset)}`);
+  const { maxPixels, ...presetOverrides } = overrides;
+  const merged: Preset = { ...base, ...presetOverrides };
+  const d = DEFAULT_CONVERT_OPTIONS;
+  return run(input, {
+    format: merged.format,
+    quality: merged.quality,
     width: merged.width,
     height: merged.height,
     fit: merged.fit,
     allowUpscale: merged.exact === true,
-    method: overrides.resizeMethod ?? DEFAULT_CONVERT_OPTIONS.resizeMethod,
+    method: merged.resizeMethod ?? d.resizeMethod,
+    position: merged.position ?? d.position,
+    encoderOptions: merged.encoderOptions ?? d.encoderOptions,
+    maxPixels: maxPixels ?? d.maxPixels,
   });
-  const encode = await loadEncoder(merged.format);
-  const quality = merged.quality ?? QUALITY_DEFAULTS[merged.format];
-  const encoded = await encode(
-    resized,
-    quality === undefined ? {} : { quality },
-  );
-  return {
-    data: new Uint8Array(encoded),
-    format: merged.format,
-    mimeType: MIME_TYPES[merged.format],
-    width: resized.width,
-    height: resized.height,
-  };
 }

@@ -230,3 +230,60 @@ export function sniffFormat(buf: Uint8Array): ImageFormat | null {
   }
   return null;
 }
+
+/**
+ * Read an encoded image's pixel dimensions from its header alone (no
+ * decode), so a maxPixels guard can refuse a decompression bomb before
+ * its pixels are allocated. Returns null when the header cannot be read;
+ * callers then check after decoding.
+ */
+export function probeDimensions(
+  buf: Uint8Array,
+  format: ImageFormat,
+): { width: number; height: number } | null {
+  const u16be = (o: number) => (buf[o]! << 8) | buf[o + 1]!;
+  const u32be = (o: number) => ((buf[o]! << 24) >>> 0) + (buf[o + 1]! << 16) + (buf[o + 2]! << 8) + buf[o + 3]!;
+  const u24le = (o: number) => buf[o]! | (buf[o + 1]! << 8) | (buf[o + 2]! << 16);
+  switch (format) {
+    case 'png':
+      return buf.length >= 24 ? { width: u32be(16), height: u32be(20) } : null;
+    case 'jpeg': {
+      let o = 2;
+      while (o + 9 < buf.length) {
+        if (buf[o] !== 0xff) return null;
+        const marker = buf[o + 1]!;
+        if (marker === 0xff) { o++; continue; } // fill byte
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { o += 2; continue; } // standalone
+        const isSof =
+          marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        if (isSof) return { height: u16be(o + 5), width: u16be(o + 7) };
+        o += 2 + u16be(o + 2);
+      }
+      return null;
+    }
+    case 'webp': {
+      if (buf.length < 30) return null;
+      const chunk = String.fromCharCode(buf[12]!, buf[13]!, buf[14]!, buf[15]!);
+      if (chunk === 'VP8X') return { width: u24le(24) + 1, height: u24le(27) + 1 };
+      if (chunk === 'VP8 ') return { width: (buf[26]! | (buf[27]! << 8)) & 0x3fff, height: (buf[28]! | (buf[29]! << 8)) & 0x3fff };
+      if (chunk === 'VP8L' && buf[20] === 0x2f) {
+        const b = buf[21]! | (buf[22]! << 8) | (buf[23]! << 16) | (buf[24]! << 24);
+        return { width: (b & 0x3fff) + 1, height: ((b >>> 14) & 0x3fff) + 1 };
+      }
+      return null;
+    }
+    case 'avif': {
+      // Every 'ispe' (image spatial extents) box in the header; the largest
+      // is the presented image (grid images carry per-tile boxes too).
+      let best: { width: number; height: number } | null = null;
+      const end = Math.min(buf.length - 16, 1 << 16);
+      for (let o = 4; o < end; o++) {
+        if (buf[o] === 0x69 && buf[o + 1] === 0x73 && buf[o + 2] === 0x70 && buf[o + 3] === 0x65) {
+          const d = { width: u32be(o + 8), height: u32be(o + 12) };
+          if (!best || d.width * d.height > best.width * best.height) best = d;
+        }
+      }
+      return best;
+    }
+  }
+}
