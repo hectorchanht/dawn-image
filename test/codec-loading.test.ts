@@ -97,6 +97,14 @@ describe('caching', () => {
     expect(encodes.webp).toHaveBeenCalledTimes(4);
   });
 
+  it('concurrent and later decodes share one init', async () => {
+    const { decode } = await import('../src/index.js');
+    const file = new Uint8Array(MAGIC.webp);
+    await Promise.all([decode(file), decode(file)]);
+    await decode(file);
+    expect(inits.webpDecode).toHaveBeenCalledTimes(1);
+  });
+
   // BUG: loadEncoder/loadDecoder/loadResize cache the promise before it
   // settles and never evict a rejected one. One transient failure (a dropped
   // codec chunk in the browser) breaks that format until the page reloads.
@@ -116,6 +124,23 @@ describe('caching', () => {
     const { convert } = await import('../src/index.js');
     await convert(image(2, 2), { format: 'webp' }).catch(() => {});
     expect((await convert(image(2, 2), { format: 'webp' })).format).toBe('webp');
+  });
+
+  // Same bug, separate caches: a fix to loadEncoder alone leaves these two.
+  it.fails('a decoder load failure is retried on the next call', async () => {
+    inits.webpDecode!.mockRejectedValueOnce(new Error('network blip'));
+    const { decode } = await import('../src/index.js');
+    const file = new Uint8Array(MAGIC.webp);
+    await decode(file).catch(() => {});
+    expect((await decode(file)).width).toBe(2);
+  });
+
+  it.fails('a resizer load failure is retried on the next call', async () => {
+    inits.resize!.mockRejectedValueOnce(new Error('network blip'));
+    const { convert } = await import('../src/index.js');
+    const job = () => convert(image(4, 4), { format: 'webp', width: 2 });
+    await job().catch(() => {});
+    expect((await job()).width).toBe(2);
   });
 });
 
