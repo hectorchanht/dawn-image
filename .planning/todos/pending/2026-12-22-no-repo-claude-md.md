@@ -20,3 +20,7 @@ There is no CLAUDE.md, AGENTS.md or docs/. Rules an agent needs live only in tes
 ## Fix
 
 Add a short CLAUDE.md with those rules and the test commands, following the user's claude-md standard.
+
+## Update 2026-12-29
+
+There are now 24 pins. Also add the rule from `2026-12-29-readme-claims-in-two-languages.md`: README changes go into both language files.

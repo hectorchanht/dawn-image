@@ -19,3 +19,7 @@ Nothing runs the suite on push; the only gate is `prepublishOnly`. Local `main` 
 ## Fix
 
 Push `main`. Add one workflow: `npm ci`, `npm run build`, `npm test`, `npm run check:config-surface`.
+
+## Update 2026-12-29
+
+Local `main` is now 7 commits ahead of GitHub. The config-surface step will fail until `2026-12-29-publish-gate-red.md` is fixed.

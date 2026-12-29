@@ -20,3 +20,7 @@ README says that for PNG, JPEG, WebP and AVIF a bomb is refused before its pixel
 ## Fix
 
 Reject a NaN or negative `maxPixels`. When a finite limit is set and the header cannot be read, refuse, or state the exception in README. Walk the AVIF boxes instead of scanning 64 KiB.
+
+## Update 2026-12-29
+
+Open question settled: the padded AVIF decodes normally, so the guard can be bypassed (B10 in coverage-2026-12-28.md). Pinned in test/edges.test.ts:112.

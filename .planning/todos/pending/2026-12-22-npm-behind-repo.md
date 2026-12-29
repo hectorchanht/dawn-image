@@ -20,3 +20,7 @@ The coverage audit recorded npm `latest` as 0.1.0 on 2026-12-21 (G2); this sweep
 ## Fix
 
 Fix the high items here, then publish. Add a CHANGELOG or git tags: the repo has neither, so nothing shows which version has which option.
+
+## Update 2026-12-29
+
+npm latest confirmed as 0.1.0. Publishing is also blocked by `2026-12-29-publish-gate-red.md`.

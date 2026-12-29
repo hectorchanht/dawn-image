@@ -18,3 +18,7 @@ Vitest excludes `node_modules` and `dist` but not `.claude/worktrees`. With one 
 ## Fix
 
 Add `exclude: [...configDefaults.exclude, '.claude/**']` to the Vitest config and `.claude/worktrees/` to `.gitignore`.
+
+## Update 2026-12-29
+
+With two worktrees open, the main checkout lists 27 test files instead of 9; the duplicate sweep shows 26 clones / 4961 lines instead of 2 / 21.
