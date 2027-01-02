@@ -122,6 +122,9 @@ describe('browser bundle (Vite production build)', () => {
     writeFileSync(path.join(app, 'main.js'), `import { convert } from '@dawn-studio/image'; globalThis.convert = convert;`);
     const result = await build({
       root: app, configFile: false, logLevel: 'silent', worker, build: { write: false, assetsInlineLimit: 0 },
+      // Inline, so no config search is still reading the folder when a failed
+      // build returns early and afterAll deletes it.
+      css: { postcss: {} },
     });
     return (result as Extract<typeof result, { output: unknown }>).output;
   };

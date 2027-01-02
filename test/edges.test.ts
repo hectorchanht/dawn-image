@@ -12,15 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convert, decode, DEFAULT_CONVERT_OPTIONS, PRESETS, QUALITY_DEFAULTS, thumbnail } from '../src/index.js';
 import { probeDimensions, type CodecKey } from '../src/codecs.js';
+import { solid } from './fixtures.js';
 
 const FORMATS = ['webp', 'jpeg', 'png', 'avif'] as const;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const solid = (width: number, height: number, rgba = [200, 40, 40, 255]): ImageData => {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < data.length; i += 4) data.set(rgba, i);
-  return { data, width, height } as ImageData;
-};
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -166,6 +166,23 @@ describe('configure() — caller-supplied WASM modules', () => {
     await convert(image(2, 2), { format: 'webp' });
     expect(inits.webpEncode!.mock.calls[0]![0]).toBeInstanceOf(WebAssembly.Module);
   });
+
+  // BUG (drift audit E4): modules are read only while a codec loads, so a
+  // later configure() is dropped in silence. Either fix passes here: use the
+  // module, or throw.
+  it.fails('configure() after the codec has loaded is used or refused, not ignored', async () => {
+    const { configure, convert } = await import('../src/index.js');
+    const late = emptyModule();
+    await convert(image(2, 2), { format: 'webp' });
+    let refused = false;
+    try {
+      configure({ webpEncode: late });
+    } catch {
+      refused = true;
+    }
+    await convert(image(2, 2), { format: 'webp' });
+    expect(refused || inits.webpEncode!.mock.calls.some(([mod]) => mod === late)).toBe(true);
+  });
 });
 
 describe('Node preload fallback', () => {

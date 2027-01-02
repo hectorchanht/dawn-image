@@ -9,20 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { convert, decode, ImageTooLargeError } from '../src/index.js';
 import { probeDimensions, sniffFormat } from '../src/codecs.js';
-
-function gradient(width: number, height: number): ImageData {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      data[i] = Math.round((x / width) * 255);
-      data[i + 1] = Math.round((y / height) * 255);
-      data[i + 2] = 128;
-      data[i + 3] = 255;
-    }
-  }
-  return { data, width, height } as ImageData;
-}
+import { gradient } from './fixtures.js';
 
 function halvesY(width: number, height: number): ImageData {
   const data = new Uint8ClampedArray(width * height * 4);

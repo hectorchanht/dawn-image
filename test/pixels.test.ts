@@ -7,42 +7,10 @@
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { convert, decode, thumbnail, PRESETS, QUALITY_DEFAULTS } from '../src/index.js';
+import { at, paint, pngChunk, same, solid, type RGBA } from './fixtures.js';
 
-type RGBA = [number, number, number, number];
-
-function paint(width: number, height: number, at: (x: number, y: number) => RGBA): ImageData {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) data.set(at(x, y), (y * width + x) * 4);
-  }
-  return { data, width, height } as ImageData;
-}
-const solid = (w: number, h: number, c: RGBA) => paint(w, h, () => c);
 const gradient = (w: number, h: number) =>
   paint(w, h, (x, y) => [Math.round((x / w) * 255), Math.round((y / h) * 255), (x * 7 + y * 13) % 256, 255]);
-const at = (img: ImageData, x: number, y: number) => {
-  const i = (y * img.width + x) * 4;
-  return [...img.data.slice(i, i + 4)];
-};
-const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
-
-/** CRC-32 (PNG polynomial), local so the test does not need Node >= 22.2. */
-function crc32(buf: Uint8Array): number {
-  let c = ~0;
-  for (const b of buf) {
-    c ^= b;
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
-  }
-  return ~c >>> 0;
-}
-function chunk(type: string, data: Uint8Array): Buffer {
-  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
-}
 /** Hand-built one-row PNG, for layouts our own encoder never emits. */
 function rawPng(width: number, bitDepth: number, colorType: number, row: number[], palette?: number[]): Buffer {
   const ihdr = Buffer.alloc(13);
@@ -52,10 +20,10 @@ function rawPng(width: number, bitDepth: number, colorType: number, row: number[
   ihdr[9] = colorType;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    ...(palette ? [chunk('PLTE', Buffer.from(palette))] : []),
-    chunk('IDAT', zlib.deflateSync(Buffer.from([0, ...row]))),
-    chunk('IEND', Buffer.alloc(0)),
+    pngChunk('IHDR', ihdr),
+    ...(palette ? [pngChunk('PLTE', Buffer.from(palette))] : []),
+    pngChunk('IDAT', zlib.deflateSync(Buffer.from([0, ...row]))),
+    pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }
 

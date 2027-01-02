@@ -20,3 +20,7 @@ JPEG has no transparency, and the lib drops alpha without filling a background. 
 ## Fix
 
 Flatten onto a background before JPEG encoding, white by default with a `background` option, or document today's behaviour. Pin it with a test either way.
+
+## Update 2027-01-01
+
+Pinned with `it.fails` in `test/uploads.test.ts`.

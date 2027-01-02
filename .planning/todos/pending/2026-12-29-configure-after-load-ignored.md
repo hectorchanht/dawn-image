@@ -19,3 +19,7 @@ Loaded codecs are cached, and the supplied modules are read only while loading. 
 ## Fix
 
 Clear the affected cache entries in `configure()`, or throw when the codec is already loaded. Reject unknown keys. Correct the comments together with the Workers todo.
+
+## Update 2027-01-01
+
+Pinned with `it.fails` in `test/codec-loading.test.ts`.

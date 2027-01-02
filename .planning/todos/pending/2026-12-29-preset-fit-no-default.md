@@ -18,3 +18,7 @@ README says unset `Preset` fields fall back to `DEFAULT_CONVERT_OPTIONS`. `fit` 
 ## Fix
 
 Use `merged.fit ?? d.fit`. Do it with the D5 todo, which covers undefined overrides.
+
+## Update 2027-01-01
+
+Pinned with `it.fails` in `test/uploads.test.ts`.

@@ -11,21 +11,7 @@ import {
   QUALITY_DEFAULTS,
   RESIZE_METHOD,
 } from '../src/index.js';
-
-/** Deterministic fixture: a 120×90 RGB gradient, generated in code. */
-function makeImageData(width = 120, height = 90): ImageData {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      data[i] = Math.round((x / width) * 255);
-      data[i + 1] = Math.round((y / height) * 255);
-      data[i + 2] = 128;
-      data[i + 3] = 255;
-    }
-  }
-  return { data, width, height } as ImageData;
-}
+import { gradient as makeImageData } from './fixtures.js';
 
 function ascii(bytes: Uint8Array, from: number, to: number): string {
   return String.fromCharCode(...bytes.slice(from, to));

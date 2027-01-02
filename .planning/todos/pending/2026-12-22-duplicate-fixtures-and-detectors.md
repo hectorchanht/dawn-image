@@ -21,3 +21,7 @@ The sweep finds 2 clones / 21 lines, up from 0 before the coverage commits: the 
 ## Fix
 
 Move the fixtures to `test/fixtures.ts`. Use `simd()` from wasm-feature-detect as a direct dependency. Compare `image-size` with the hand-written probe on size, Workers support and the known AVIF gaps before replacing it.
+
+## Update 2027-01-01
+
+The shared fixtures now live in `test/fixtures.ts`. The copies of library code in `src/` remain.

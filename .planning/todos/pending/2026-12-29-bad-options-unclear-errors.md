@@ -19,3 +19,7 @@ An unknown format gives "encode is not a function" (B12). A JPEG over 65,500 px,
 ## Fix
 
 Validate format, size and quality once at the start of `run()`, and wrap codec failures in an `Error`.
+
+## Update 2027-01-01
+
+`quality: NaN` is also accepted silently by WebP, JPEG and AVIF (B16). Pinned in `test/uploads.test.ts`.
