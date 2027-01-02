@@ -97,11 +97,14 @@ describe('less common sources', () => {
 
 describe('fleet preset recipes', () => {
   it('every field matches the README table', () => {
+    // Written out by hand on purpose: these numbers must not follow the source.
+    const recipe = (format: string, quality: number, fit: string, width: number, height?: number, exact?: true) =>
+      ({ format, quality, fit, width, height, exact });
     expect(PRESETS).toEqual({
-      'thumb-sm': { format: 'webp', quality: 75, width: 400, fit: 'contain' },
-      'thumb-lg': { format: 'webp', quality: 75, width: 640, fit: 'contain' },
-      'og-image': { format: 'jpeg', quality: 85, width: 1200, height: 630, fit: 'cover', exact: true },
-      avatar: { format: 'webp', quality: 80, width: 256, height: 256, fit: 'cover', exact: true },
+      'thumb-sm': recipe('webp', 75, 'contain', 400),
+      'thumb-lg': recipe('webp', 75, 'contain', 640),
+      'og-image': recipe('jpeg', 85, 'cover', 1200, 630, true),
+      avatar: recipe('webp', 80, 'cover', 256, 256, true),
     });
   });
 });
